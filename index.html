@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>访问受限请重试</title>
+  <title>訪問受限請重試</title>
   <style>
     *{box-sizing:border-box}
     body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f5f7fa;color:#202936;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
@@ -13,18 +13,31 @@
 <body>
   <script>
     // ⚠️ 请确保这里是你自己最新部署的 Google Apps Script Web App 网址
-    const LOG_ENDPOINT = "https://script.google.com/macros/s/AKfycby5ICXYSRQydCqvPrSbLwb-j7XhWjoCcxH9B5e1TL-ADwsl8i3kzmmz6dzFb7VEFg9Z/exec";
+    const LOG_ENDPOINT = "https://script.google.com/macros/s/AKfycbz2q18wBRUeKa25MEW7HwJJ-AeMPxXbpNmJkjX6UE9qCIIivLrqO_uMl_SoWIz9dVvYoA/exec";
     
     // 免费获取 IP 的 API
     const IP_API = "https://api.ipify.org?format=json";
 
-    // 兼容吃掉字母 'n' 的情况，把正则放宽
+    // 1. 设备类别（防呆终极版，绝对不会把手机错认成电脑）
     function classifyDevice(ua) {
       if (/iPad|Tablet|PlayBook|Silk/i.test(ua)) return "平板";
-      if (/iPhone|iPod|Android|A\s*d\s*oid|Mobile/i.test(ua)) return "手机";
-      return "电脑或其他设备";
+      // 针对 iPadOS 13+ 伪装成 Mac 的情况
+      if (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1) return "平板";
+
+      // 只要沾点手机的边，统统算手机，一票否决，绝对不往下走
+      if (/iPhone|iPod|Android|A\s*d\s*oid|Mobile|Windows Phone|BlackBerry|Opera Mini|IEMobile/i.test(ua)) {
+        return "手机";
+      }
+
+      // 剩下的基本就是电脑
+      if (/Windows|Wi\s*dows|Macintosh|Linux|Li\s*ux|X11|CrOS/i.test(ua)) {
+        return "电脑";
+      }
+
+      return "其他设备";
     }
 
+    // 2. 操作系统（兼容空格乱码）
     function classifyOS(ua) {
       if (/iPhone|iPad|iPod/i.test(ua)) return "iOS/iPadOS";
       if (/Android|A\s*d\s*oid/i.test(ua)) return "Android";
@@ -35,6 +48,7 @@
       return "未知";
     }
 
+    // 3. 浏览器（兼容空格乱码）
     function classifyBrowser(ua) {
       if (/Edg\//i.test(ua)) return "Edge";
       if (/OPR\//i.test(ua)) return "Opera";
@@ -46,23 +60,40 @@
       return "其他或未知";
     }
 
-    // 提取设备型号 (如 Redmi Note 12T Pro 等)
+    // 4. 提取设备型号（专治安卓各种乱七八糟的 UA）
     function getDeviceModel(ua) {
+      // 先抓取具体的安卓型号
       const androidMatch = ua.match(/Android[^;]+;\s*([^;)]+)(?:\s+Build|\))/i);
       if (androidMatch) {
         let model = androidMatch[1].trim();
-        model = model.replace(/wv|Mobile|zh-CN|en-US|K|U/gi, "").trim();
-        if (model) return model;
+        // 清理掉型号里夹带的无用字符
+        model = model.replace(/wv|Mobile|zh-cn|en-us|U|Build/gi, "").trim();
+        
+        if (model && model !== "zh-cn" && model.length > 1) {
+           return model + " (Android)";
+        }
       }
+      
+      // 没抓到型号但明确是安卓手机
+      if (/Android|A\s*d\s*oid/i.test(ua)) {
+        if (/MiuiBrowser|XiaoMi/i.test(ua)) return "小米/红米手机 (系统浏览器)";
+        if (/MicroMessenger|WeChat/i.test(ua)) return "微信内置浏览器 (安卓)";
+        return "安卓手机 (未知型号)";
+      }
+      
+      // 苹果设备
       if (/iPhone/i.test(ua)) return "iPhone";
       if (/iPad/i.test(ua)) return "iPad";
+      
+      // 电脑设备
       if (/Windows|Wi\s*dows/i.test(ua)) return "Windows PC";
       if (/Macintosh/i.test(ua)) return "Mac";
-      if (/Linux|Li\s*ux/i.test(ua)) return "Linux PC";
+      if (/Linux|Li\s*ux/i.test(ua)) return "Linux PC"; 
+      
       return "未知型号";
     }
 
-    // 异步获取 IP 并发送数据
+    // 5. 异步获取 IP 并发送数据
     async function sendVisit() {
       if (!LOG_ENDPOINT.startsWith("https://")) return;
       
@@ -80,7 +111,7 @@
           ip = data.ip || "未知";
         }
       } catch (e) {
-        console.warn("获取 IP 失败或超时");
+        console.warn("获取 IP 失败或超时，跳过 IP 记录");
       }
 
       // 组装参数
@@ -95,10 +126,10 @@
         referrer: document.referrer.slice(0, 300)
       });
 
-      // 使用 fetch 发送，解决 URL 过长的问题
+      // 使用 fetch 发送，解决 URL 过长的问题，并规避跨域读取限制
       fetch(LOG_ENDPOINT + "?" + params.toString(), {
         method: 'GET',
-        mode: 'no-cors' // 绕过跨域限制
+        mode: 'no-cors' 
       }).catch(err => console.log("发送统计数据失败", err));
     }
 
